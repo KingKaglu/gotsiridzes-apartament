@@ -3,12 +3,12 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { loadReconnectToken, loadTableCode } from './services/socket/client';
+import { clearReconnectToken, loadReconnectToken, loadTableCode } from './services/socket/client';
 import { usePokerStore } from './store/pokerStore';
 import { PokerTableScene } from './features/table/components/PokerTableScene';
 import { usePokerAudio } from './features/table/hooks/usePokerAudio';
 import { useResponsive } from './hooks/useResponsive';
-import type { PublicPlayerState } from '@poker/shared';
+import type { ChatMessage, PublicPlayerState } from '@poker/shared';
 
 interface HandHistoryItem {
   handId: string;
@@ -32,7 +32,7 @@ function useInitSocket(displayName: string): void {
 }
 
 function LoadingPulse({ text }: { text: string }) {
-  return <p className="text-sm text-slate-400 animate-pulse">{text}</p>;
+  return <p className="loading-pulse">{text}</p>;
 }
 
 function LandingPage() {
@@ -42,49 +42,44 @@ function LandingPage() {
   const connect = usePokerStore((state) => state.connect);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_15%_10%,#123a2d_0,#090f1f_45%,#020617_100%)] px-4 py-8 text-slate-100">
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mx-auto grid w-full max-w-6xl gap-6 lg:grid-cols-[1.25fr_1fr]">
-        <section className="rounded-3xl border border-emerald-200/20 bg-slate-900/70 p-8 backdrop-blur">
-          <p className="text-xs uppercase tracking-[0.32em] text-emerald-300">Texas Hold'em</p>
-          <h1 className="mt-3 text-4xl font-black sm:text-5xl">Poker Nights</h1>
-          <p className="mt-4 max-w-2xl text-slate-300">
-            Private, server-authoritative multiplayer poker with cinematic table visuals, animated flow, and reconnect safety.
-          </p>
+    <main className="landing-page">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="landing-grid"
+      >
+        <section className="landing-card landing-hero">
+          <div className="landing-copy">
+            <h1 className="landing-title">Gotsiridzes Apartament</h1>
+          </div>
 
-          <div className="mt-7 grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+          <div className="landing-actions-panel">
             <input
-              className="rounded-xl border border-slate-700 bg-slate-950/90 px-4 py-3 text-slate-100 outline-none focus:border-emerald-400"
+              className="ui-input landing-name-input"
               placeholder="Display name"
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
             />
-            <button
-              className="rounded-xl bg-emerald-500 px-5 py-3 font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={!displayName.trim() || busy === 'create'}
-              onClick={() => {
-                if (!displayName.trim()) return;
-                setBusy('create');
-                connect(displayName.trim(), true);
-                navigate('/table/new');
-              }}
-            >
-              {busy === 'create' ? 'Opening...' : 'Create Table'}
-            </button>
-            <Link className="rounded-xl border border-slate-600 px-5 py-3 text-center font-semibold hover:border-slate-400" to="/join">
-              Join by Code
-            </Link>
+            <div className="landing-actions">
+              <button
+                className="ui-btn ui-btn--primary"
+                disabled={!displayName.trim() || busy === 'create'}
+                onClick={() => {
+                  if (!displayName.trim()) return;
+                  setBusy('create');
+                  connect(displayName.trim(), true);
+                  navigate('/table/new');
+                }}
+              >
+                {busy === 'create' ? 'Opening...' : 'Create Table'}
+              </button>
+              <Link className="ui-btn ui-btn--ghost" to="/join">
+                Join by Code
+              </Link>
+            </div>
           </div>
         </section>
 
-        <section className="rounded-3xl border border-slate-700 bg-slate-900/60 p-8">
-          <h2 className="text-xl font-bold">Modern Table Experience</h2>
-          <ul className="mt-4 space-y-2 text-sm text-slate-300">
-            <li>Oval felt table with real seat geometry.</li>
-            <li>Animated cards, chips, and turn highlights.</li>
-            <li>Action badges and clear betting HUD.</li>
-            <li>Reconnect and sync recovery UX.</li>
-          </ul>
-        </section>
       </motion.div>
     </main>
   );
@@ -92,12 +87,13 @@ function LandingPage() {
 
 function CreateTablePage() {
   const navigate = useNavigate();
+  const responsive = useResponsive();
   const createTable = usePokerStore((state) => state.createTable);
   const currentTableId = usePokerStore((state) => state.currentTableId);
   const identity = usePokerStore((state) => state.identity);
   const error = usePokerStore((state) => state.error);
   const clearError = usePokerStore((state) => state.clearError);
-  const [name, setName] = useState('Home Game');
+  const [name, setName] = useState('Gotsiridzes Apartament');
   const [maxPlayers, setMaxPlayers] = useState(6);
   const [startingStack, setStartingStack] = useState(2000);
   const [smallBlind, setSmallBlind] = useState(10);
@@ -109,6 +105,7 @@ function CreateTablePage() {
   const [blindEveryHands, setBlindEveryHands] = useState(10);
   const [blindIncreasePercent, setBlindIncreasePercent] = useState(20);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [mobileSection, setMobileSection] = useState<'setup' | 'rules' | 'schedule'>('setup');
 
   useInitSocket(identity?.displayName ?? 'Player');
 
@@ -125,62 +122,128 @@ function CreateTablePage() {
     }
   }, [error]);
 
-  return (
-    <section className="mx-auto max-w-4xl p-4 sm:p-6 text-slate-100">
-      <h2 className="text-3xl font-bold">Create Private Table</h2>
-      <p className="mt-2 text-sm text-slate-400">Configure blinds, stack sizes, and speed.</p>
+  const compactCreateLayout = responsive.isMobile || (responsive.isTablet && responsive.isPortrait);
 
-      {error && <p className="mt-4 rounded-lg border border-rose-500/40 bg-rose-900/25 p-3 text-sm text-rose-200">{error}</p>}
-
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">Table Name<input className="rounded-lg bg-slate-900 p-2" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-sm">Max Players<input className="rounded-lg bg-slate-900 p-2" type="number" min={2} max={10} value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))} /></label>
-        <label className="flex flex-col gap-1 text-sm">Starting Stack<input className="rounded-lg bg-slate-900 p-2" type="number" min={100} value={startingStack} onChange={(e) => setStartingStack(Number(e.target.value))} /></label>
-        <label className="flex flex-col gap-1 text-sm">Small Blind<input className="rounded-lg bg-slate-900 p-2" type="number" min={1} value={smallBlind} onChange={(e) => setSmallBlind(Number(e.target.value))} /></label>
-        <label className="flex flex-col gap-1 text-sm">Big Blind<input className="rounded-lg bg-slate-900 p-2" type="number" min={2} value={bigBlind} onChange={(e) => setBigBlind(Number(e.target.value))} /></label>
-        <label className="flex flex-col gap-1 text-sm">Action Timer (sec)<input className="rounded-lg bg-slate-900 p-2" type="number" min={5} max={120} value={actionTimeoutSec} onChange={(e) => setActionTimeoutSec(Number(e.target.value))} /></label>
+  const setupSection = (
+    <div className="create-form__section">
+      <p className="create-form__section-title">Table Setup</p>
+      <div className="form-grid create-form__grid">
+        <label className="field-label">Table Name<input className="ui-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field-label">Max Players<input className="ui-input" type="number" min={2} max={10} value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))} /></label>
+        <label className="field-label">Starting Stack<input className="ui-input" type="number" min={100} value={startingStack} onChange={(e) => setStartingStack(Number(e.target.value))} /></label>
+        <label className="field-label">Action Timer (sec)<input className="ui-input" type="number" min={5} max={120} value={actionTimeoutSec} onChange={(e) => setActionTimeoutSec(Number(e.target.value))} /></label>
       </div>
+    </div>
+  );
 
-      <div className="mt-4 flex flex-wrap gap-6 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={allowSpectators} onChange={() => setAllowSpectators((v) => !v)} />Allow spectators</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={allowRebuys} onChange={() => setAllowRebuys((v) => !v)} />Allow rebuys</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={blindScheduleEnabled} onChange={() => setBlindScheduleEnabled((v) => !v)} />Blind schedule</label>
-      </div>
-
-      {blindScheduleEnabled && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">Increase every (hands)
-            <input className="rounded-lg bg-slate-900 p-2" type="number" min={1} max={100} value={blindEveryHands} onChange={(e) => setBlindEveryHands(Number(e.target.value))} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">Increase by (%)
-            <input className="rounded-lg bg-slate-900 p-2" type="number" min={1} max={200} value={blindIncreasePercent} onChange={(e) => setBlindIncreasePercent(Number(e.target.value))} />
-          </label>
+  const rulesSection = (
+    <>
+      <div className="create-form__section">
+        <p className="create-form__section-title">Blinds</p>
+        <div className="form-grid form-grid--small create-form__grid create-form__grid--blinds">
+          <label className="field-label">Small Blind<input className="ui-input" type="number" min={1} value={smallBlind} onChange={(e) => setSmallBlind(Number(e.target.value))} /></label>
+          <label className="field-label">Big Blind<input className="ui-input" type="number" min={2} value={bigBlind} onChange={(e) => setBigBlind(Number(e.target.value))} /></label>
         </div>
-      )}
+      </div>
 
-      <div className="mt-6 flex items-center gap-3">
-        <button
-          className="rounded-xl bg-emerald-500 px-5 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
-          disabled={isSubmitting}
-          onClick={() => {
-            clearError();
-            setIsSubmitting(true);
-            createTable({
-              name,
-              maxPlayers,
-              startingStack,
-              smallBlind,
-              bigBlind,
-              actionTimeoutSec,
-              allowSpectators,
-              allowRebuys,
-              blindIncreaseSchedule: blindScheduleEnabled ? { everyHands: blindEveryHands, increasePercent: blindIncreasePercent } : null,
-            });
-          }}
-        >
-          {isSubmitting ? 'Creating...' : 'Create Table'}
-        </button>
-        {isSubmitting && <LoadingPulse text="Creating table..." />}
+      <div className="create-form__section">
+        <p className="create-form__section-title">Room Rules</p>
+        <div className="toggle-row create-form__toggles">
+          <label className="toggle-label"><input type="checkbox" checked={allowSpectators} onChange={() => setAllowSpectators((v) => !v)} />Allow spectators</label>
+          <label className="toggle-label"><input type="checkbox" checked={allowRebuys} onChange={() => setAllowRebuys((v) => !v)} />Allow rebuys</label>
+          <label className="toggle-label"><input type="checkbox" checked={blindScheduleEnabled} onChange={() => setBlindScheduleEnabled((v) => !v)} />Blind schedule</label>
+        </div>
+      </div>
+    </>
+  );
+
+  const scheduleSection = blindScheduleEnabled ? (
+    <div className="create-form__section create-form__section--subtle">
+      <p className="create-form__section-title">Blind Schedule</p>
+      <div className="form-grid form-grid--small create-form__grid">
+        <label className="field-label">Increase every (hands)
+          <input className="ui-input" type="number" min={1} max={100} value={blindEveryHands} onChange={(e) => setBlindEveryHands(Number(e.target.value))} />
+        </label>
+        <label className="field-label">Increase by (%)
+          <input className="ui-input" type="number" min={1} max={200} value={blindIncreasePercent} onChange={(e) => setBlindIncreasePercent(Number(e.target.value))} />
+        </label>
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <section className="form-page">
+      <div className="form-card create-form">
+        <div className="create-form__header">
+          <h2 className="form-title">Gotsiridzes Apartament</h2>
+          <p className="form-subtitle">Create a private table and bring everyone in.</p>
+        </div>
+
+        {error && <p className="notice-error">{error}</p>}
+
+        {compactCreateLayout ? (
+          <div className="create-form__mobile">
+            <div className="create-form__tabs">
+              <button
+                type="button"
+                className={`ui-btn ui-btn--ghost create-form__tab ${mobileSection === 'setup' ? 'create-form__tab--active' : ''}`}
+                onClick={() => setMobileSection('setup')}
+              >
+                Setup
+              </button>
+              <button
+                type="button"
+                className={`ui-btn ui-btn--ghost create-form__tab ${mobileSection === 'rules' ? 'create-form__tab--active' : ''}`}
+                onClick={() => setMobileSection('rules')}
+              >
+                Rules
+              </button>
+              <button
+                type="button"
+                className={`ui-btn ui-btn--ghost create-form__tab ${mobileSection === 'schedule' ? 'create-form__tab--active' : ''}`}
+                onClick={() => setMobileSection('schedule')}
+              >
+                Schedule
+              </button>
+            </div>
+            <div className="create-form__panel">
+              {mobileSection === 'setup' && setupSection}
+              {mobileSection === 'rules' && rulesSection}
+              {mobileSection === 'schedule' && (scheduleSection ?? <div className="create-form__empty">Enable blind schedule to configure increases.</div>)}
+            </div>
+          </div>
+        ) : (
+          <>
+            {setupSection}
+            {rulesSection}
+            {scheduleSection}
+          </>
+        )}
+
+        <div className="form-actions create-form__actions">
+          <button
+            className="ui-btn ui-btn--primary"
+            disabled={isSubmitting}
+            onClick={() => {
+              clearError();
+              setIsSubmitting(true);
+              createTable({
+                name,
+                maxPlayers,
+                startingStack,
+                smallBlind,
+                bigBlind,
+                actionTimeoutSec,
+                allowSpectators,
+                allowRebuys,
+                blindIncreaseSchedule: blindScheduleEnabled ? { everyHands: blindEveryHands, increasePercent: blindIncreasePercent } : null,
+              });
+            }}
+          >
+            {isSubmitting ? 'Creating...' : 'Create Table'}
+          </button>
+          {isSubmitting && <LoadingPulse text="Creating table..." />}
+        </div>
       </div>
     </section>
   );
@@ -213,16 +276,17 @@ function JoinPage() {
   }, [error]);
 
   return (
-    <section className="mx-auto max-w-xl p-6 text-slate-100">
-      <h2 className="text-3xl font-bold">Join Private Table</h2>
-      <p className="mt-2 text-sm text-slate-400">Enter your invite code exactly as shared by the host.</p>
-      {error && <p className="mt-4 rounded-lg border border-rose-500/40 bg-rose-900/25 p-3 text-sm text-rose-200">{error}</p>}
+    <section className="form-page">
+      <div className="form-card">
+      <h2 className="form-title">Gotsiridzes Apartament</h2>
+      <p className="form-subtitle">Join the table with your invite code.</p>
+      {error && <p className="notice-error">{error}</p>}
 
-      <div className="mt-5 flex flex-col gap-3">
-        <input className="rounded-lg bg-slate-900 p-3" placeholder="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-        <input className="rounded-lg bg-slate-900 p-3 uppercase" maxLength={6} placeholder="Table code" value={tableCode} onChange={(e) => setTableCode(e.target.value.toUpperCase())} />
+      <div className="join-grid">
+        <input className="ui-input" placeholder="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        <input className="ui-input" maxLength={6} placeholder="Table code" value={tableCode} onChange={(e) => setTableCode(e.target.value.toUpperCase())} />
         <button
-          className="rounded-xl bg-emerald-500 px-5 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
+          className="ui-btn ui-btn--primary"
           disabled={busy || !displayName.trim() || tableCode.trim().length !== 6}
           onClick={() => {
             if (!displayName.trim()) return;
@@ -235,25 +299,26 @@ function JoinPage() {
           {busy ? 'Joining...' : 'Join Table'}
         </button>
       </div>
+      </div>
     </section>
   );
 }
 
 function HandHistoryPanel({ history, loading, error }: { history: HandHistoryItem[]; loading: boolean; error: string | null }) {
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900/85 p-4">
-      <h4 className="font-semibold">Hand History</h4>
+    <div className="panel-block">
+      <h4 className="panel-title">Hand History</h4>
       {loading && <LoadingPulse text="Loading recent hands..." />}
-      {error && <p className="mt-2 text-sm text-rose-300">{error}</p>}
-      <div className="mt-2 max-h-64 space-y-2 overflow-auto text-sm text-slate-300">
+      {error && <p className="notice-error">{error}</p>}
+      <div className="panel-scroll">
         {!loading && history.length === 0 ? (
-          <p className="text-slate-500">No completed hands yet.</p>
+          <p className="panel-empty">No completed hands yet.</p>
         ) : (
           history.map((item) => (
-            <div key={item.handId} className="rounded-lg border border-slate-700 p-2">
-              <p className="font-medium">Hand #{item.handNumber} | Pot {item.potTotal}</p>
-              <p className="text-slate-400">Winners: {item.winners.length > 0 ? item.winners.map((w) => `${w.displayName} (+${w.winnings})`).join(', ') : 'n/a'}</p>
-              <p className="text-xs text-slate-500">{new Date(item.createdAt).toLocaleString()}</p>
+            <div key={item.handId} className="panel-item">
+              <p className="panel-line">Hand #{item.handNumber} | Pot {item.potTotal}</p>
+              <p className="panel-line">Winners: {item.winners.length > 0 ? item.winners.map((w) => `${w.displayName} (+${w.winnings})`).join(', ') : 'n/a'}</p>
+              <p className="panel-meta">{new Date(item.createdAt).toLocaleString()}</p>
             </div>
           ))
         )}
@@ -277,18 +342,74 @@ function formatActionEntry(entry: string, players: PublicPlayerState[]): string 
 
 function ActionLogPanel({ entries, players }: { entries: string[]; players: PublicPlayerState[] }) {
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900/85 p-4">
-      <h4 className="font-semibold">Action Log</h4>
-      <div className="mt-2 max-h-52 space-y-1 overflow-auto text-sm text-slate-300">
+    <div className="panel-block">
+      <h4 className="panel-title">Action Log</h4>
+      <div className="panel-scroll">
         {entries.length === 0 ? (
-          <p className="text-slate-500">No actions yet in this hand.</p>
+          <p className="panel-empty">No actions yet in this hand.</p>
         ) : (
           entries
             .slice()
             .reverse()
-            .map((entry) => <p key={entry}>{formatActionEntry(entry, players)}</p>)
+            .map((entry) => <p key={entry} className="panel-line">{formatActionEntry(entry, players)}</p>)
         )}
       </div>
+    </div>
+  );
+}
+
+function ChatPanel({
+  messages,
+  identityUserId,
+  onSend,
+}: {
+  messages: ChatMessage[];
+  identityUserId: string | null;
+  onSend: (text: string) => void;
+}) {
+  const [text, setText] = useState('');
+  return (
+    <div className="panel-block">
+      <h4 className="panel-title">Table Chat</h4>
+      <div className="panel-scroll">
+        {messages.length === 0 ? (
+          <p className="panel-empty">No messages yet.</p>
+        ) : (
+          messages.slice(-80).map((message) => (
+            <div key={message.id} className="chat-item">
+              <p className={`chat-author ${message.userId === identityUserId ? 'chat-author--self' : ''}`}>
+                {message.displayName}
+              </p>
+              <p className="chat-text">{message.text}</p>
+            </div>
+          ))
+        )}
+      </div>
+      <form
+        className="chat-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = text.trim();
+          if (!trimmed) return;
+          onSend(trimmed);
+          setText('');
+        }}
+      >
+        <input
+          className="ui-input"
+          value={text}
+          maxLength={240}
+          placeholder="Type a message..."
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button
+          type="submit"
+          className="ui-btn ui-btn--primary"
+          disabled={!text.trim()}
+        >
+          Send
+        </button>
+      </form>
     </div>
   );
 }
@@ -307,18 +428,14 @@ function MobileDrawer({
   if (!open) return null;
   const isMobile = typeof window !== 'undefined' ? window.innerWidth < 768 : false;
   return (
-    <div className="fixed inset-0 z-[70] bg-black/55 p-3 sm:p-4" onClick={onClose}>
+    <div className="drawer-backdrop" onClick={onClose}>
       <div
-        className={`w-full overflow-auto border border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl ${
-          isMobile
-            ? 'fixed bottom-0 left-0 right-0 max-h-[72vh] rounded-t-2xl rounded-b-none'
-            : 'mx-auto mt-10 max-h-[80vh] max-w-lg rounded-xl'
-        }`}
+        className={`drawer-shell ${isMobile ? 'drawer-shell--mobile' : ''}`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between">
-          <h4 className="font-semibold">{title}</h4>
-          <button className="rounded border border-slate-600 px-2 py-1 text-xs" onClick={onClose}>Close</button>
+        <div className="drawer-head">
+          <h4 className="panel-title">{title}</h4>
+          <button className="ui-btn ui-btn--ghost" onClick={onClose}>Close</button>
         </div>
         {children}
       </div>
@@ -349,6 +466,8 @@ function TablePage() {
   const requestReconnectToken = usePokerStore((state) => state.requestReconnectToken);
   const requestReconnectState = usePokerStore((state) => state.requestReconnectState);
   const leaveTable = usePokerStore((state) => state.leaveTable);
+  const sendChat = usePokerStore((state) => state.sendChat);
+  const chat = usePokerStore((state) => state.chat);
   const error = usePokerStore((state) => state.error);
   const clearError = usePokerStore((state) => state.clearError);
   const [history, setHistory] = useState<HandHistoryItem[]>([]);
@@ -357,7 +476,8 @@ function TablePage() {
   const [rebuyAmount, setRebuyAmount] = useState(1000);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [joinLoading, setJoinLoading] = useState(false);
-  const [mobilePanel, setMobilePanel] = useState<'none' | 'log' | 'history' | 'info'>('none');
+  const [didRetryWithoutReconnectToken, setDidRetryWithoutReconnectToken] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<'none' | 'log' | 'history' | 'info' | 'chat'>('none');
   const responsive = useResponsive();
 
   const dealtTotal = Object.values(dealing.dealtCounts).reduce((sum, value) => sum + value, 0);
@@ -369,6 +489,10 @@ function TablePage() {
   );
 
   useInitSocket(identity?.displayName ?? 'Player');
+
+  React.useEffect(() => {
+    setDidRetryWithoutReconnectToken(false);
+  }, [tableId]);
 
   React.useEffect(() => {
     if (!tableId) {
@@ -386,7 +510,7 @@ function TablePage() {
     }
 
     const name = identity?.displayName ?? 'Player';
-    const reconnectToken = loadReconnectToken(tableId);
+    const reconnectToken = didRetryWithoutReconnectToken ? null : loadReconnectToken(tableId);
     const storedTableCode = loadTableCode(tableId);
     setJoinLoading(true);
 
@@ -408,13 +532,44 @@ function TablePage() {
     };
 
     void rejoin();
-  }, [connect, identity?.displayName, joinTable, table?.tableId, tableId]);
+  }, [connect, didRetryWithoutReconnectToken, identity?.displayName, joinTable, table?.tableId, tableId]);
 
   React.useEffect(() => {
     if (table?.tableId === tableId) {
       setJoinLoading(false);
     }
   }, [table?.tableId, tableId]);
+
+  React.useEffect(() => {
+    if (
+      !tableId ||
+      didRetryWithoutReconnectToken ||
+      error !== 'Invalid or expired reconnect token'
+    ) {
+      return;
+    }
+
+    const storedTableCode = loadTableCode(tableId);
+    const name = identity?.displayName ?? 'Player';
+    if (!storedTableCode) {
+      return;
+    }
+
+    clearReconnectToken(tableId);
+    clearError();
+    setDidRetryWithoutReconnectToken(true);
+    joinTable({
+      tableCode: storedTableCode,
+      displayName: name,
+    });
+  }, [
+    clearError,
+    didRetryWithoutReconnectToken,
+    error,
+    identity?.displayName,
+    joinTable,
+    tableId,
+  ]);
 
   React.useEffect(() => {
     if (!table?.tableId || !identity?.userId) {
@@ -459,11 +614,11 @@ function TablePage() {
 
   if (!table) {
     return (
-      <section className="mx-auto max-w-5xl p-6 text-slate-100">
-        <div className="rounded-xl border border-slate-700 bg-slate-900/80 p-6">
-          {joinLoading ? <LoadingPulse text="Joining table and loading state..." /> : <p className="text-slate-300">Waiting for table state...</p>}
+      <section className="table-page">
+        <div className="table-loading">
+          {joinLoading ? <LoadingPulse text="Joining table and loading state..." /> : <p className="panel-empty">Waiting for table state...</p>}
           <button
-            className="mt-4 rounded-lg border border-slate-600 px-4 py-2"
+            className="ui-btn ui-btn--ghost"
             onClick={() => {
               if (socket && !socket.connected) {
                 socket.connect();
@@ -488,10 +643,13 @@ function TablePage() {
   const actionLogEntries = table.game?.actionLog ?? [];
   const compactLayout = responsive.isMobile || responsive.isTablet;
   const stickyControls = responsive.isMobile || (responsive.isTablet && responsive.isPortrait);
-  const showDesktopSidePanel =
+  const verySmall = responsive.category === 'mobile_small';
+  const showSideRail =
     responsive.category === 'desktop_wide' ||
-    (!responsive.isPortrait && responsive.category === 'laptop');
-  const compactTopActions = responsive.isMobile;
+    (responsive.category === 'laptop' && !responsive.isPortrait);
+  const showMobileTabs = !showSideRail;
+  const compactTopActions = responsive.isMobile || responsive.isTablet;
+  const preferLandscape = (responsive.isMobile || responsive.isTablet) && responsive.isPortrait;
   const seatedActivePlayers = table.players.filter(
     (player) => !player.isSittingOut && player.stack > 0 && player.isConnected,
   );
@@ -507,21 +665,62 @@ function TablePage() {
         ? `Waiting for all players to ready up (${readyPlayers.length}/${seatedActivePlayers.length}).`
         : 'All players ready. Host can start the table.';
 
+  React.useEffect(() => {
+    if (!(responsive.isMobile || responsive.isTablet)) {
+      return;
+    }
+
+    const orientationApi = (screen as Screen & {
+      orientation?: { lock?: (orientation: string) => Promise<void> };
+    }).orientation;
+
+    if (!orientationApi?.lock) {
+      return;
+    }
+
+    orientationApi.lock('landscape').catch(() => undefined);
+  }, [responsive.isMobile, responsive.isTablet]);
+
   return (
-    <section className={`mx-auto max-w-7xl p-2 sm:p-4 text-slate-100 ${stickyControls ? 'pb-32 sm:pb-20' : ''}`}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/82 p-3 sm:mb-4 sm:gap-3 sm:p-4">
-        <div>
-          <h2 className="text-lg font-bold sm:text-2xl">{table.settings.name}</h2>
-          <p className="text-xs text-slate-400 sm:text-sm">Invite: <span className="font-mono text-emerald-300">{table.tableCode}</span> | Blinds: {table.settings.smallBlind}/{table.settings.bigBlind}</p>
+    <section className="table-page">
+      {preferLandscape && (
+        <div className="orientation-lock">
+          <div className="orientation-lock__card">
+            <div className="orientation-lock__icon" aria-hidden="true">
+              <span className="orientation-lock__phone" />
+            </div>
+            <p className="orientation-lock__eyebrow">Landscape Recommended</p>
+            <h3 className="orientation-lock__title">Rotate your device</h3>
+            <p className="orientation-lock__copy">
+              The poker table is optimized for horizontal play on phones and tablets.
+            </p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className={`rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.09em] ${table.status === 'in_hand' ? 'bg-emerald-500/20 text-emerald-200' : 'bg-slate-700/60 text-slate-200'}`}>
-            {table.status === 'in_hand' ? 'In hand' : 'Lobby'}
-          </span>
-          {!compactTopActions && (
-            <>
+      )}
+      <div className="table-header">
+        <div className="table-header__meta">
+          <h2 className="table-title">{table.settings.name}</h2>
+          <p className="table-meta">{verySmall ? <><span className="table-code">{table.tableCode}</span> - {table.settings.smallBlind}/{table.settings.bigBlind}</> : <>Invite: <span className="table-code">{table.tableCode}</span> | Blinds: {table.settings.smallBlind}/{table.settings.bigBlind}</>}</p>
+        </div>
+        <div className="table-header__actions">
+          <div className="table-header__group">
+            <span className="status-pill">
+              {table.status === 'in_hand' ? 'In hand' : 'Lobby'}
+            </span>
+            {table.status === 'lobby' && isHost && (
               <button
-                className="rounded-lg border border-slate-600 px-3 py-2 text-xs sm:text-sm min-h-[44px]"
+                className="ui-btn ui-btn--primary"
+                disabled={!canStartFromLobby}
+                onClick={() => startGame()}
+              >
+                Start
+              </button>
+            )}
+          </div>
+          {!compactTopActions && (
+            <div className="table-header__group table-header__group--utility">
+              <button
+                className="ui-btn ui-btn--ghost"
                 onClick={() => {
                   navigator.clipboard?.writeText(table.tableCode).then(() => {
                     setCopiedInvite(true);
@@ -531,110 +730,117 @@ function TablePage() {
               >
                 {copiedInvite ? 'Copied' : 'Copy Code'}
               </button>
-              <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs sm:text-sm min-h-[44px]" onClick={() => setMuted((m) => !m)}>{muted ? 'Unmute' : 'Mute'}</button>
-              <div className="flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/70 px-2 py-1">
-                <input className="w-20 sm:w-24 rounded-lg bg-slate-900 px-2 py-2 text-sm min-h-[40px]" type="number" min={1} value={rebuyAmount} onChange={(e) => setRebuyAmount(Number(e.target.value))} />
-                <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs sm:text-sm min-h-[40px]" onClick={() => rebuy(rebuyAmount)}>Rebuy</button>
+              <button className="ui-btn ui-btn--ghost" onClick={() => setMuted((m) => !m)}>{muted ? 'Unmute' : 'Mute'}</button>
+              <div className="mini-rebuy">
+                <input className="ui-input mini-rebuy__input" type="number" min={1} value={rebuyAmount} onChange={(e) => setRebuyAmount(Number(e.target.value))} />
+                <button className="ui-btn ui-btn--ghost" onClick={() => rebuy(rebuyAmount)}>Rebuy</button>
               </div>
-            </>
+            </div>
           )}
-          {isHost && (
-            <button
-              className="rounded-lg bg-emerald-500 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-950 min-h-[44px] disabled:opacity-40"
-              disabled={table.status === 'in_hand' || !canStartFromLobby}
-              onClick={() => startGame()}
-            >
-              Start
-            </button>
-          )}
-          <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs sm:text-sm min-h-[44px]" onClick={() => { leaveTable(); navigate('/'); }}>Leave</button>
+          <div className="table-header__group">
+            <button className="ui-btn ui-btn--ghost" onClick={() => { leaveTable(); navigate('/'); }}>Leave</button>
+          </div>
         </div>
       </div>
 
-      <div className="mb-3 rounded-xl border border-slate-700/90 bg-slate-900/72 px-3 py-2 text-xs sm:text-sm text-slate-300">
-        {table.status === 'lobby' ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-semibold text-slate-100">Lobby</span>
-            <span className="text-emerald-300">{readyPlayers.length}/{seatedActivePlayers.length} ready</span>
-            <span>{lobbyStartReason}</span>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-semibold text-slate-100">Hand in progress</span>
-            <span className="uppercase tracking-[0.08em]">{table.game?.phase ?? 'preflop'}</span>
-          </div>
-        )}
-      </div>
+      {!verySmall && (
+        <div className="table-state">
+          {table.status === 'lobby' ? (
+            <div className="table-state__row">
+              <span className="table-state__label">Lobby</span>
+              <span className="table-state__badge">{readyPlayers.length}/{seatedActivePlayers.length} ready</span>
+              <span className="table-state__copy">{lobbyStartReason}</span>
+            </div>
+          ) : (
+            <div className="table-state__row">
+              <span className="table-state__label">Hand in progress</span>
+              <span className="table-state__badge">{table.game?.phase ?? 'preflop'}</span>
+            </div>
+          )}
+        </div>
+      )}
 
-      {!showDesktopSidePanel && (
-        <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
-          <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs min-h-[44px]" onClick={() => setMobilePanel('log')}>Action Log</button>
-          <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs min-h-[44px]" onClick={() => setMobilePanel('history')}>History</button>
-          <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs min-h-[44px]" onClick={() => setMobilePanel('info')}>Table Info</button>
+      {showMobileTabs && (
+        <div className="mobile-tabs">
+          <button className="ui-btn ui-btn--ghost mobile-tabs__btn" onClick={() => setMobilePanel('chat')}>Chat</button>
+          <button className="ui-btn ui-btn--ghost mobile-tabs__btn" onClick={() => setMobilePanel('log')}>Log</button>
+          <button className="ui-btn ui-btn--ghost mobile-tabs__btn" onClick={() => setMobilePanel('history')}>History</button>
+          <button className="ui-btn ui-btn--ghost mobile-tabs__btn" onClick={() => setMobilePanel('info')}>Info</button>
         </div>
       )}
 
       {connectionStatus !== 'connected' && (
-        <div className="mb-3 rounded-xl border border-amber-400/40 bg-amber-900/25 p-3 text-sm text-amber-100">
+        <div className="notice-banner notice-banner--warn">
           Connection lost. Attempting recovery.
-          <button className="ml-3 rounded border border-amber-200/40 px-2 py-1" onClick={() => socket?.connect()}>Reconnect now</button>
+          <button className="ui-btn ui-btn--ghost" onClick={() => socket?.connect()}>Reconnect</button>
         </div>
       )}
 
       {error && (
-        <p className="mb-4 rounded-lg border border-rose-400/40 bg-rose-900/20 p-3 text-rose-300">
-          {error}
-          <button className="ml-3 rounded border border-rose-300/40 px-2 py-1 text-xs" onClick={() => clearError()}>Dismiss</button>
-        </p>
+        <div className="notice-wrap">
+          <div className="notice-banner notice-banner--error">
+            <p className="notice-error">{error}</p>
+            <button className="ui-btn ui-btn--ghost" onClick={() => clearError()}>Dismiss</button>
+          </div>
+        </div>
       )}
 
-      <div className={`grid gap-3 sm:gap-4 ${showDesktopSidePanel ? 'lg:grid-cols-[1.45fr_1fr]' : 'grid-cols-1'}`}>
-        <PokerTableScene
-          table={table}
-          privateGame={privateGame}
-          identityUserId={identity?.userId ?? null}
-          dealingStatus={dealing.status}
-          dealingMessage={dealing.message}
-          dealtCounts={dealing.dealtCounts}
-          dealtPrivateCards={dealing.privateCards}
-          showdownReveals={dealing.showdownReveals}
-          showdownWinners={dealing.showdownWinners}
-          actionAmount={actionAmount}
-          onActionAmount={onActionAmount => setActionAmount(onActionAmount)}
-          onAction={act}
-          onSeatTake={takeSeat}
-          onStandUp={standUp}
-          onReady={readyUp}
-          winnerSummary={winnerSummary}
-          compactLayout={compactLayout}
-          stickyControls={stickyControls}
-        />
-
-        {showDesktopSidePanel && (
-          <div className="space-y-4">
+      <div className="table-layout">
+        <div className="table-layout__main">
+          <PokerTableScene
+            table={table}
+            privateGame={privateGame}
+            identityUserId={identity?.userId ?? null}
+            dealingStatus={dealing.status}
+            dealingMessage={dealing.message}
+            dealtCounts={dealing.dealtCounts}
+            dealtPrivateCards={dealing.privateCards}
+            showdownReveals={dealing.showdownReveals}
+            showdownWinners={dealing.showdownWinners}
+            actionAmount={actionAmount}
+            onActionAmount={onActionAmount => setActionAmount(onActionAmount)}
+            onAction={act}
+            onSeatTake={takeSeat}
+            onStandUp={standUp}
+            onReady={readyUp}
+            winnerSummary={winnerSummary}
+            compactLayout={compactLayout}
+            stickyControls={stickyControls}
+            viewportCategory={responsive.category}
+            isPortrait={responsive.isPortrait}
+            strictSmall={verySmall}
+          />
+        </div>
+        {showSideRail && (
+          <aside className="table-layout__rail">
+            <ChatPanel messages={chat} identityUserId={identity?.userId ?? null} onSend={sendChat} />
             <ActionLogPanel entries={actionLogEntries} players={table.players} />
             <HandHistoryPanel history={history} loading={historyLoading} error={historyError} />
-          </div>
+          </aside>
         )}
       </div>
 
-      <MobileDrawer open={mobilePanel === 'log'} title="Action Log" onClose={() => setMobilePanel('none')}>
+      <MobileDrawer open={showMobileTabs && mobilePanel === 'chat'} title="Table Chat" onClose={() => setMobilePanel('none')}>
+        <ChatPanel messages={chat} identityUserId={identity?.userId ?? null} onSend={sendChat} />
+      </MobileDrawer>
+
+      <MobileDrawer open={showMobileTabs && mobilePanel === 'log'} title="Action Log" onClose={() => setMobilePanel('none')}>
         <ActionLogPanel entries={actionLogEntries} players={table.players} />
       </MobileDrawer>
-      <MobileDrawer open={mobilePanel === 'history'} title="Hand History" onClose={() => setMobilePanel('none')}>
+      <MobileDrawer open={showMobileTabs && mobilePanel === 'history'} title="Hand History" onClose={() => setMobilePanel('none')}>
         <HandHistoryPanel history={history} loading={historyLoading} error={historyError} />
       </MobileDrawer>
-      <MobileDrawer open={mobilePanel === 'info'} title="Table Info" onClose={() => setMobilePanel('none')}>
-        <div className="space-y-2 text-sm text-slate-300">
-          <p>Table: <span className="font-semibold text-slate-100">{table.settings.name}</span></p>
-          <p>Invite code: <span className="font-mono text-emerald-300">{table.tableCode}</span></p>
-          <p>Blinds: <span className="font-semibold text-slate-100">{table.settings.smallBlind}/{table.settings.bigBlind}</span></p>
-          <p>Players: <span className="font-semibold text-slate-100">{table.players.length}/{table.settings.maxPlayers}</span></p>
-          <p>Connection: <span className="font-semibold text-slate-100">{connectionStatus}</span></p>
+      <MobileDrawer open={showMobileTabs && mobilePanel === 'info'} title="Table Info" onClose={() => setMobilePanel('none')}>
+        <div className="table-info">
+          <p>Table: <span className="table-info__value">{table.settings.name}</span></p>
+          <p>Invite code: <span className="table-info__value">{table.tableCode}</span></p>
+          <p>Blinds: <span className="table-info__value">{table.settings.smallBlind}/{table.settings.bigBlind}</span></p>
+          <p>Players: <span className="table-info__value">{table.players.length}/{table.settings.maxPlayers}</span></p>
+          <p>Connection: <span className="table-info__value">{connectionStatus}</span></p>
           {compactTopActions && (
-            <div className="pt-2 flex flex-wrap gap-2">
+            <div className="table-info__actions">
               <button
-                className="rounded-lg border border-slate-600 px-3 py-2 text-xs min-h-[42px]"
+                className="ui-btn ui-btn--ghost"
                 onClick={() => {
                   navigator.clipboard?.writeText(table.tableCode).then(() => {
                     setCopiedInvite(true);
@@ -644,9 +850,9 @@ function TablePage() {
               >
                 {copiedInvite ? 'Copied' : 'Copy Code'}
               </button>
-              <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs min-h-[42px]" onClick={() => setMuted((m) => !m)}>{muted ? 'Unmute' : 'Mute'}</button>
-              <input className="w-20 rounded-lg bg-slate-900 px-2 py-2 text-sm min-h-[42px]" type="number" min={1} value={rebuyAmount} onChange={(e) => setRebuyAmount(Number(e.target.value))} />
-              <button className="rounded-lg border border-slate-600 px-3 py-2 text-xs min-h-[42px]" onClick={() => rebuy(rebuyAmount)}>Rebuy</button>
+              <button className="ui-btn ui-btn--ghost" onClick={() => setMuted((m) => !m)}>{muted ? 'Unmute' : 'Mute'}</button>
+              <input className="ui-input" type="number" min={1} value={rebuyAmount} onChange={(e) => setRebuyAmount(Number(e.target.value))} />
+              <button className="ui-btn ui-btn--ghost" onClick={() => rebuy(rebuyAmount)}>Rebuy</button>
             </div>
           )}
         </div>
@@ -674,3 +880,4 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </React.StrictMode>,
 );
+

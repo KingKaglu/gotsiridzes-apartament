@@ -26,6 +26,9 @@ interface TableSceneProps {
   winnerSummary?: string;
   compactLayout?: boolean;
   stickyControls?: boolean;
+  viewportCategory?: 'mobile_small' | 'mobile_large' | 'tablet' | 'laptop' | 'desktop_wide';
+  isPortrait?: boolean;
+  strictSmall?: boolean;
 }
 
 interface ChipFlight {
@@ -95,6 +98,9 @@ export function PokerTableScene({
   winnerSummary,
   compactLayout = false,
   stickyControls = false,
+  viewportCategory = 'desktop_wide',
+  isPortrait = false,
+  strictSmall = false,
 }: TableSceneProps) {
   const game = table.game;
   const me = table.players.find((player) => player.userId === identityUserId);
@@ -108,11 +114,68 @@ export function PokerTableScene({
   const myStack = me?.stack ?? 0;
   const maxRaiseTo = myStack + myStreetBet;
   const seatDensity =
-    compactLayout && table.settings.maxPlayers >= 8
-      ? 'tiny'
-      : compactLayout
-        ? 'compact'
-        : 'default';
+    viewportCategory === 'mobile_small'
+      ? table.settings.maxPlayers >= 6
+        ? 'tiny'
+        : 'compact'
+      : viewportCategory === 'mobile_large'
+        ? table.settings.maxPlayers >= 8
+          ? 'tiny'
+          : 'compact'
+        : compactLayout && table.settings.maxPlayers >= 8
+          ? 'tiny'
+          : compactLayout
+            ? 'compact'
+            : 'default';
+  const compactPot = viewportCategory === 'mobile_small' || (viewportCategory === 'mobile_large' && isPortrait);
+  const compactBoard = viewportCategory === 'mobile_small' || (viewportCategory === 'mobile_large' && isPortrait);
+  const compactSeats = viewportCategory === 'mobile_small' || (viewportCategory === 'mobile_large' && table.settings.maxPlayers >= 7);
+  const forceCompactSeats =
+    viewportCategory === 'mobile_small' ||
+    viewportCategory === 'mobile_large' ||
+    (viewportCategory === 'tablet' && isPortrait);
+  const sceneMinHeight =
+    viewportCategory === 'mobile_small'
+      ? isPortrait
+        ? 248
+        : 208
+      : viewportCategory === 'mobile_large'
+        ? isPortrait
+          ? 296
+          : 236
+        : viewportCategory === 'tablet'
+          ? isPortrait
+            ? 396
+            : 332
+          : 420;
+  const getSeatPosition = React.useCallback(
+    (seatIndex: number): { left: string; top: string } => {
+      const base = seatPosition(
+        seatIndex,
+        table.settings.maxPlayers,
+        seatDensity,
+      );
+      const left = Number.parseFloat(base.left);
+      const top = Number.parseFloat(base.top);
+      const x = left - 50;
+      const y = top - 50;
+      const magnitude = Math.hypot(x, y) || 1;
+      const inwardOffset =
+        viewportCategory === 'mobile_small'
+          ? 1.2
+          : viewportCategory === 'mobile_large'
+            ? 1.6
+            : strictSmall
+              ? 2.2
+              : compactLayout
+                ? 1.8
+                : 2.2;
+      const adjustedLeft = left - (x / magnitude) * inwardOffset;
+      const adjustedTop = top - (y / magnitude) * inwardOffset;
+      return { left: `${adjustedLeft}%`, top: `${adjustedTop}%` };
+    },
+    [compactLayout, seatDensity, strictSmall, table.settings.maxPlayers, viewportCategory],
+  );
 
   const [actionBadges, setActionBadges] = React.useState<Record<string, ActionBadge>>({});
   const [chipFlights, setChipFlights] = React.useState<ChipFlight[]>([]);
@@ -306,22 +369,22 @@ export function PokerTableScene({
     .join(', ');
 
   return (
-    <div className={`${compactLayout ? 'space-y-3' : 'space-y-4'}`}>
-      <div className="poker-room relative mx-auto w-full max-w-[1060px]">
-        <div className="room-vignette absolute inset-0 rounded-[42px]" />
-        <div className={`table-shell table-breathe relative mx-auto ${compactLayout ? 'aspect-[16/11]' : 'aspect-[16/10]'} w-full overflow-hidden rounded-[42px] border border-amber-100/20 shadow-[0_24px_72px_rgba(2,6,23,0.7)]`}>
-          <div className="table-felt absolute inset-[3%] rounded-[36px] border border-black/35" />
-          <div className="table-rail absolute inset-[2.2%] rounded-[38px]" />
-          <div className="table-inner-glow absolute inset-[9%] rounded-[30px]" />
-          <div className="table-light-sweep pointer-events-none absolute inset-[5%] rounded-[34px]" />
+    <div className={`table-scene ${compactLayout ? 'table-scene--compact' : ''}`}>
+      <div className="poker-room table-scene__room" style={{ minHeight: sceneMinHeight }}>
+        <div className="room-vignette table-scene__vignette" />
+        <div className="table-shell table-scene__shell">
+          <div className="table-felt table-scene__felt" />
+          <div className="table-rail table-scene__rail" />
+          <div className="table-inner-glow table-scene__inner-glow" />
+          <div className="table-light-sweep table-scene__light-sweep" />
 
           {dealingMessage && (
-            <div className="absolute left-1/2 top-[8%] z-40 -translate-x-1/2 rounded-full border border-slate-300/20 bg-black/40 px-4 py-1 text-xs uppercase tracking-[0.16em] text-slate-100">
+            <div className="table-scene__dealing">
               {dealingMessage}
             </div>
           )}
           {myTurn && game?.phase !== 'hand_complete' && (
-            <div className="absolute left-1/2 top-[14%] z-40 -translate-x-1/2 rounded-full border border-cyan-300/30 bg-cyan-500/10 px-4 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-cyan-100">
+            <div className={`table-scene__turn-banner ${strictSmall ? 'table-scene__turn-banner--small' : ''}`}>
               Your turn{secondsLeft !== null ? ` | ${secondsLeft}s` : ''}
             </div>
           )}
@@ -333,30 +396,41 @@ export function PokerTableScene({
                 animate={{ opacity: 0 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.62, ease: 'easeOut' }}
-                className="pointer-events-none absolute inset-[7%] rounded-[32px] bg-emerald-200/10"
+                className="table-scene__hand-flash"
               />
             )}
           </AnimatePresence>
 
-          <PotDisplay pot={game?.pot ?? 0} sidePots={game?.sidePots ?? []} compact={compactLayout} />
-          <CommunityBoard board={game?.board ?? []} compact={compactLayout} />
+          <PotDisplay pot={game?.pot ?? 0} sidePots={game?.sidePots ?? []} compact={compactPot || compactLayout} />
+          <CommunityBoard board={game?.board ?? []} compact={compactBoard || compactLayout} />
 
           {(() => {
             const dealer = table.players.find((player) => player.isDealer);
             if (!dealer) return null;
-            const pos = seatPosition(
-              dealer.seatIndex,
-              table.settings.maxPlayers,
-              seatDensity,
-            );
+            const pos = getSeatPosition(dealer.seatIndex);
+            const x = Number.parseFloat(pos.left) - 50;
+            const y = Number.parseFloat(pos.top) - 50;
+            const magnitude = Math.hypot(x, y) || 1;
+            const markerDistance =
+              viewportCategory === 'mobile_small'
+                ? 26
+                : viewportCategory === 'mobile_large'
+                  ? 30
+                  : compactLayout
+                    ? 34
+                    : 42;
+            const ox = (x / magnitude) * markerDistance;
+            const oy = (y / magnitude) * markerDistance;
             return (
               <motion.div
-                layout
                 animate={{ left: pos.left, top: pos.top }}
                 transition={{ type: 'spring', stiffness: 160, damping: 20 }}
-                className="pointer-events-none absolute z-40 -translate-x-[112%] -translate-y-[94%]"
+                className="table-scene__dealer-marker-wrap"
+                style={{
+                  transform: `translate(-50%, -50%) translate(${ox}px, ${oy}px)`,
+                }}
               >
-                <div className="rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-extrabold tracking-[0.08em] text-amber-900 shadow-[0_6px_16px_rgba(2,6,23,0.45)]">
+                <div className={`table-scene__dealer-marker ${strictSmall ? 'table-scene__dealer-marker--small' : ''}`}>
                   DEALER
                 </div>
               </motion.div>
@@ -364,11 +438,7 @@ export function PokerTableScene({
           })()}
 
           {dealFlights.map((flight) => {
-            const to = seatPosition(
-              flight.toSeat,
-              table.settings.maxPlayers,
-              seatDensity,
-            );
+            const to = getSeatPosition(flight.toSeat);
             const toLeft = Number.parseFloat(to.left);
             const toTop = Number.parseFloat(to.top);
             return (
@@ -383,19 +453,15 @@ export function PokerTableScene({
                   scale: [0.96, 1, 0.98],
                 }}
                 transition={{ duration: 0.2, ease: [0.24, 0.8, 0.24, 1] }}
-                className="pointer-events-none absolute z-50 -translate-x-1/2 -translate-y-1/2"
+                className="table-scene__deal-flight"
               >
-                <div className={`${compactLayout ? 'h-[52px] w-[37px] max-[360px]:h-[46px] max-[360px]:w-[33px]' : 'h-[74px] w-[53px]'} rounded-[10px] border border-slate-500/80 bg-[linear-gradient(150deg,#0b1220,#1f2937_52%,#0a1120)] shadow-[0_10px_18px_rgba(2,6,23,0.62)]`} />
+                <div className={`table-scene__deal-card ${compactLayout ? 'table-scene__deal-card--compact' : ''}`} />
               </motion.div>
             );
           })}
 
           {chipFlights.map((chip) => {
-            const from = seatPosition(
-              chip.fromSeat,
-              table.settings.maxPlayers,
-              seatDensity,
-            );
+            const from = getSeatPosition(chip.fromSeat);
             const fromLeft = Number.parseFloat(from.left);
             const fromTop = Number.parseFloat(from.top);
             const midLeft = (fromLeft + 50) / 2;
@@ -412,7 +478,7 @@ export function PokerTableScene({
                   rotate: [0, 10, 0],
                 }}
                 transition={{ duration: 0.64, ease: 'easeInOut' }}
-                className="pointer-events-none absolute z-40 -translate-x-1/2 -translate-y-1/2"
+                className="table-scene__chip-flight"
               >
                 <div className={`chip-token-stack ${compactLayout ? 'chip-token-stack--compact' : ''}`}>
                   <span />
@@ -424,11 +490,7 @@ export function PokerTableScene({
           })}
 
           {payoutFlights.map((chip) => {
-            const to = seatPosition(
-              chip.toSeat,
-              table.settings.maxPlayers,
-              seatDensity,
-            );
+            const to = getSeatPosition(chip.toSeat);
             const toLeft = Number.parseFloat(to.left);
             const toTop = Number.parseFloat(to.top);
             return (
@@ -442,7 +504,7 @@ export function PokerTableScene({
                   scale: [0.86, 1, 0.88],
                 }}
                 transition={{ duration: 0.72, ease: [0.2, 0.8, 0.2, 1] }}
-                className="pointer-events-none absolute z-50 -translate-x-1/2 -translate-y-1/2"
+                className="table-scene__chip-flight"
               >
                 <div className={`chip-token-stack chip-token-stack--win ${compactLayout ? 'chip-token-stack--compact' : ''}`}>
                   <span />
@@ -454,15 +516,11 @@ export function PokerTableScene({
           })}
 
           {Array.from({ length: table.settings.maxPlayers }).map((_, seatIndex) => {
-            const pos = seatPosition(
-              seatIndex,
-              table.settings.maxPlayers,
-              seatDensity,
-            );
+            const pos = getSeatPosition(seatIndex);
             const occupant = table.players.find((player) => player.seatIndex === seatIndex) ?? null;
 
             return (
-              <div key={`seat-${seatIndex}`} className="absolute z-30 -translate-x-1/2 -translate-y-1/2" style={pos}>
+              <div key={`seat-${seatIndex}`} className="table-scene__seat-anchor" style={pos}>
                 {occupant ? (
                   <PlayerSeat
                     player={occupant}
@@ -483,12 +541,13 @@ export function PokerTableScene({
                     }
                     actionBadge={actionBadges[occupant.userId]?.label}
                     actionDelayBase={0.02 * seatIndex}
-                    compact={compactLayout}
+                    compact={forceCompactSeats || compactSeats || compactLayout}
+                    strictSmall={strictSmall}
                   />
                 ) : (
                   <button
                     onClick={() => onSeatTake(seatIndex)}
-                    className={`rounded-xl border border-dashed border-slate-500/80 bg-black/30 ${compactLayout ? 'px-3 py-2 text-[10px]' : 'px-4 py-3 text-xs'} font-semibold uppercase tracking-[0.08em] text-slate-300 hover:border-emerald-300 hover:text-emerald-100`}
+                    className="table-scene__empty-seat"
                   >
                     Seat {seatIndex + 1}
                   </button>
@@ -504,12 +563,12 @@ export function PokerTableScene({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.34, ease: 'easeOut' }}
-                className={`absolute left-1/2 z-40 w-[min(94%,600px)] -translate-x-1/2 rounded-xl border border-emerald-200/45 bg-[linear-gradient(180deg,rgba(6,78,59,0.94),rgba(2,44,34,0.94))] px-4 py-2.5 text-center text-emerald-50 shadow-[0_14px_32px_rgba(16,185,129,0.22)] ${stickyControls ? 'bottom-[24%] max-[420px]:bottom-[27%]' : 'bottom-[7%]'}`}
+                className={`winner-banner ${stickyControls ? 'winner-banner--raised' : ''}`}
               >
-                <p className="text-[10px] uppercase tracking-[0.22em] text-emerald-100/80">Official Result</p>
-                <p className="text-sm sm:text-base font-semibold leading-tight">{winnerSummary}</p>
+                <p className="winner-banner__label">Official Result</p>
+                <p className="winner-banner__message">{winnerSummary}</p>
                 {winnerTotal > 0 && (
-                  <p className="mt-1 text-xs text-emerald-100/85">
+                  <p className="winner-banner__details">
                     {showdownWinners.length > 1
                       ? showdownWinners
                           .map((winner) => {
@@ -530,7 +589,6 @@ export function PokerTableScene({
 
       <ActionControls
         table={table}
-        identityUserId={identityUserId}
         isSeated={isSeated}
         myTurn={myTurn}
         toCall={toCall}
@@ -545,6 +603,7 @@ export function PokerTableScene({
         secondsLeft={secondsLeft}
         stickyMobile={stickyControls}
         compact={compactLayout}
+        strictSmall={strictSmall}
         onActionAmount={onActionAmount}
         onAction={onAction}
         onQuickAmount={setQuickAmount}
@@ -554,3 +613,4 @@ export function PokerTableScene({
     </div>
   );
 }
+

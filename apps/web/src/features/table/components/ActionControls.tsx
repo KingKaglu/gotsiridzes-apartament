@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { TableSnapshot } from '@poker/shared';
 import { formatChips } from './tableUi';
 
 interface ActionControlsProps {
   table: TableSnapshot;
-  identityUserId: string | null;
   isSeated: boolean;
   myTurn: boolean;
   toCall: number;
@@ -19,6 +18,7 @@ interface ActionControlsProps {
   secondsLeft: number | null;
   stickyMobile?: boolean;
   compact?: boolean;
+  strictSmall?: boolean;
   onActionAmount: (amount: number) => void;
   onAction: (action: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'all_in') => void;
   onQuickAmount: (kind: 'min' | 'halfpot' | 'twothirds' | 'pot' | 'allin') => void;
@@ -28,7 +28,6 @@ interface ActionControlsProps {
 
 export function ActionControls({
   table,
-  identityUserId,
   isSeated,
   myTurn,
   toCall,
@@ -43,6 +42,7 @@ export function ActionControls({
   secondsLeft,
   stickyMobile = false,
   compact = false,
+  strictSmall = false,
   onActionAmount,
   onAction,
   onQuickAmount,
@@ -50,12 +50,55 @@ export function ActionControls({
   onReady,
 }: ActionControlsProps) {
   const game = table.game;
+  const currentBet = Math.max(0, ...(game?.players ?? []).map((player) => player.currentBet));
   const inLobby = table.status === 'lobby';
   const canAdjustBetAmount = isSeated && myTurn;
   const [confirmAllIn, setConfirmAllIn] = useState(false);
+  const [draftAmount, setDraftAmount] = useState(String(actionAmount));
+  const step = Math.max(1, table.settings.bigBlind);
+  const canBet = myTurn && isSeated && myStack > 0;
+  const canCall = canBet && toCall > 0;
+  const canCheck = canBet && toCall === 0;
+  const canRaiseAction = canBet && sliderMax > 0;
 
-  const actionBtnClass =
-    'control-btn rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold text-slate-200 disabled:opacity-40 min-h-[44px]';
+  const clampAmount = (value: number): number => {
+    const bounded = Math.max(sliderMin, Math.min(sliderMax, value));
+    return Math.max(0, Math.floor(bounded));
+  };
+
+  const applyDraft = (raw: string): void => {
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return;
+    onActionAmount(clampAmount(parsed));
+  };
+
+  const quickTarget = (kind: 'min' | 'halfpot' | 'twothirds' | 'pot' | 'allin'): number => {
+    if (kind === 'allin') return sliderMax;
+    if (kind === 'min') return sliderMin;
+    const ratio = kind === 'halfpot' ? 0.5 : kind === 'twothirds' ? 2 / 3 : 1;
+    return clampAmount(Math.floor((game?.pot ?? 0) * ratio));
+  };
+
+  const callLabel = canCheck ? 'Check' : `Call ${formatChips(toCall)}`;
+  const raiseLabel = toCall > 0 ? 'Raise' : 'Bet';
+
+  const quickKinds: Array<{ kind: 'min' | 'halfpot' | 'twothirds' | 'pot' | 'allin'; label: string }> = [
+    { kind: 'min', label: 'Min' },
+    { kind: 'halfpot', label: '1/2 Pot' },
+    { kind: 'twothirds', label: '2/3 Pot' },
+    { kind: 'pot', label: 'Pot' },
+    { kind: 'allin', label: 'All-in' },
+  ];
+  const quickKindsCompact = strictSmall
+    ? quickKinds.filter((entry) => entry.kind === 'min' || entry.kind === 'halfpot' || entry.kind === 'allin')
+    : compact
+      ? quickKinds.filter((entry) => entry.kind !== 'twothirds')
+      : quickKinds;
+
+  useEffect(() => {
+    setDraftAmount(String(actionAmount));
+  }, [actionAmount]);
+
   const onAllIn = () => {
     if (!compact) {
       onAction('all_in');
@@ -70,105 +113,266 @@ export function ActionControls({
     onAction('all_in');
   };
   const seatControls = (
-    <div className="mt-3 flex flex-wrap gap-2">
-      <button className="rounded-lg border border-slate-600 px-3 py-2 text-sm min-h-[44px] disabled:opacity-40" disabled={!isSeated || !inLobby} onClick={() => onStandUp()}>Stand up</button>
-      <button className="rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-950 min-h-[44px] disabled:opacity-40" disabled={!isSeated || !inLobby} onClick={() => onReady(true)}>Ready</button>
-      <button className="rounded-lg border border-slate-600 px-3 py-2 text-sm min-h-[44px] disabled:opacity-40" disabled={!isSeated || !inLobby} onClick={() => onReady(false)}>Not Ready</button>
+    <div className="seat-controls">
+      <button className="action-btn action-btn--ghost" disabled={!isSeated || !inLobby} onClick={() => onStandUp()}>Stand</button>
+      <button className="action-btn action-btn--primary" disabled={!isSeated || !inLobby} onClick={() => onReady(true)}>Ready</button>
+      <button className="action-btn action-btn--ghost" disabled={!isSeated || !inLobby} onClick={() => onReady(false)}>Not Ready</button>
     </div>
   );
 
-  return (
-    <div className={`${stickyMobile ? 'sticky bottom-0 z-50 sm:static mobile-action-safe border-t border-emerald-300/25 shadow-[0_-12px_30px_rgba(2,6,23,0.55)]' : ''} rounded-2xl border border-slate-700 bg-slate-900/92 p-3 sm:p-4 shadow-[0_10px_24px_rgba(2,6,23,0.35)]`}>
-      <div className={`grid gap-4 ${compact ? 'grid-cols-1' : 'lg:grid-cols-[1.3fr_1fr]'}`}>
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.17em] text-slate-300">Action Controls</p>
-          <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg border border-slate-700/80 bg-black/20 p-2">
-            <div className="rounded-md bg-slate-800/40 px-2 py-1">
-              <p className="text-[10px] uppercase tracking-[0.08em] text-slate-400">To Call</p>
-              <p className={`${compact ? 'text-sm' : 'text-base'} font-semibold text-slate-100`}>{formatChips(toCall)}</p>
-            </div>
-            <div className="rounded-md bg-slate-800/40 px-2 py-1">
-              <p className="text-[10px] uppercase tracking-[0.08em] text-slate-400">Min Raise</p>
-              <p className={`${compact ? 'text-sm' : 'text-base'} font-semibold text-slate-100`}>{formatChips(minRaiseTo)}</p>
-            </div>
-            <div className="rounded-md bg-slate-800/40 px-2 py-1">
-              <p className="text-[10px] uppercase tracking-[0.08em] text-slate-400">Stack</p>
-              <p className={`${compact ? 'text-sm' : 'text-base'} font-semibold text-slate-100`}>{formatChips(myStack)}</p>
-            </div>
-          </div>
+  if (inLobby) {
+    return (
+      <div className={`action-dock action-dock--lobby ${stickyMobile ? 'action-dock--sticky' : ''}`}>
+        <div className="action-dock-top scrollbar-hidden">
+          {seatControls}
+          <span className="action-chip action-chip--neutral">
+            Waiting for hand start
+          </span>
+        </div>
+      </div>
+    );
+  }
 
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-            <button className={actionBtnClass} disabled={!myTurn || !isSeated} onClick={() => onAction('fold')}>Fold</button>
-            <button className={actionBtnClass} disabled={!myTurn || !isSeated || toCall !== 0} onClick={() => onAction('check')}>Check</button>
-            <button className={actionBtnClass} disabled={!myTurn || !isSeated || toCall === 0} onClick={() => onAction('call')}>
-              {toCall > 0 ? `Call ${formatChips(toCall)}` : 'Call'}
-            </button>
-            <button className="control-btn rounded-lg border border-rose-400/45 bg-rose-500/12 px-3 py-2 text-sm font-semibold text-rose-100 disabled:opacity-40 min-h-[44px]" disabled={!myTurn || !isSeated} onClick={onAllIn}>
-              {confirmAllIn ? 'Confirm All-in' : 'All-in'}
-            </button>
-          </div>
+  if (strictSmall) {
+    return (
+      <div className={`action-dock action-dock--mobile ${stickyMobile ? 'action-dock--sticky' : ''}`}>
+        <div className="action-dock-mobile__stats">
+          <span className="action-chip action-chip--accent">Call: {formatChips(toCall)}</span>
+          <span className="action-chip">Min Raise: {formatChips(minRaiseTo)}</span>
+          <span className="action-chip">Stack: {formatChips(myStack)}</span>
+          <span className="action-chip">Bet: {formatChips(currentBet)}</span>
+        </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <input
-              className="control-input w-28 sm:w-36 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-semibold min-h-[44px]"
-              type="number"
-              min={0}
-              max={maxRaiseTo}
-              disabled={!canAdjustBetAmount}
-              value={actionAmount}
-              onChange={(event) => onActionAmount(Number(event.target.value))}
-            />
-            <button className="control-btn rounded-lg border border-emerald-400/40 bg-emerald-500/16 px-3 py-2 font-semibold text-emerald-100 disabled:opacity-40 min-h-[44px]" disabled={!myTurn || !isSeated} onClick={() => onAction('bet')}>Bet</button>
-            <button className="control-btn rounded-lg bg-emerald-500 px-3 py-2 font-semibold text-slate-950 shadow-[0_6px_14px_rgba(16,185,129,0.32)] disabled:opacity-40 min-h-[44px]" disabled={!myTurn || !isSeated} onClick={() => onAction('raise')}>Raise</button>
+        {game?.actorUserId && (
+          <div className="action-dock-mobile__status">
+            <span className={`action-chip ${urgentTurn ? 'action-chip--urgent' : ''}`}>
+              {myTurn ? `Your turn${secondsLeft !== null ? ` (${secondsLeft}s)` : ''}` : 'Waiting on action'}
+            </span>
           </div>
-          <p className="mt-1 text-[11px] text-slate-400">
-            Raise range: {formatChips(sliderMin)} to {formatChips(sliderMax)}
-          </p>
+        )}
 
+        <div className="action-dock-mobile__row action-dock-mobile__row--primary">
+          <button className="action-btn action-btn--danger" disabled={!canBet} onClick={() => onAction('fold')}>Fold</button>
+          <button className="action-btn action-btn--call" disabled={!canCall && !canCheck} onClick={() => onAction(canCheck ? 'check' : 'call')}>
+            {callLabel}
+          </button>
+          <button className="action-btn action-btn--primary" disabled={!canRaiseAction} onClick={() => onAction(toCall > 0 ? 'raise' : 'bet')}>
+            {raiseLabel} {formatChips(actionAmount)}
+          </button>
+        </div>
+
+        <div className="action-dock-mobile__row action-dock-mobile__row--amount">
+          <button
+            className="action-btn action-btn--ghost"
+            disabled={!canAdjustBetAmount}
+            onClick={() => {
+              const next = clampAmount(actionAmount - step);
+              onActionAmount(next);
+              setDraftAmount(String(next));
+            }}
+          >
+            -{step}
+          </button>
           <input
-            className="mt-3 w-full accent-emerald-400 min-h-[28px]"
+            className="control-input amount-input amount-input--mobile"
+            type="number"
+            min={sliderMin}
+            max={maxRaiseTo}
+            step={step}
+            disabled={!canAdjustBetAmount}
+            value={draftAmount}
+            onChange={(event) => {
+              const raw = event.target.value.replace(/[^\d]/g, '');
+              setDraftAmount(raw);
+              if (raw) {
+                applyDraft(raw);
+              }
+            }}
+            onBlur={() => {
+              const parsed = Number.parseInt(draftAmount, 10);
+              const resolved = Number.isFinite(parsed) ? clampAmount(parsed) : sliderMin;
+              onActionAmount(resolved);
+              setDraftAmount(String(resolved));
+            }}
+          />
+          <button
+            className="action-btn action-btn--ghost"
+            disabled={!canAdjustBetAmount}
+            onClick={() => {
+              const next = clampAmount(actionAmount + step);
+              onActionAmount(next);
+              setDraftAmount(String(next));
+            }}
+          >
+            +{step}
+          </button>
+          <button className="action-btn action-btn--allin" disabled={!myTurn || !isSeated} onClick={onAllIn}>
+            {confirmAllIn ? 'Confirm' : 'All-in'}
+          </button>
+        </div>
+
+        <input
+          className="raise-slider raise-slider--mobile"
+          type="range"
+          min={sliderMin}
+          max={sliderMax}
+          step={step}
+          value={sliderValue}
+          disabled={!canAdjustBetAmount}
+          onChange={(event) => {
+            const next = clampAmount(Number(event.target.value));
+            onActionAmount(next);
+            setDraftAmount(String(next));
+          }}
+        />
+
+        <div className="action-dock-mobile__row action-dock-mobile__row--quick">
+          {quickKindsCompact.map((entry) => {
+            const value = quickTarget(entry.kind);
+            const active = value === actionAmount;
+            return (
+              <button
+                key={entry.kind}
+                className={`action-btn action-btn--ghost ${active ? 'action-btn--active' : ''}`}
+                disabled={!canAdjustBetAmount}
+                onClick={() => {
+                  onQuickAmount(entry.kind);
+                  setDraftAmount(String(value));
+                }}
+              >
+                {entry.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`action-dock ${stickyMobile ? 'action-dock--sticky' : ''}`}>
+      <div className="action-dock-top">
+        <span className="action-chip action-chip--accent">
+          Call: {formatChips(toCall)}
+        </span>
+        <span className="action-chip">
+          Min Raise: {formatChips(minRaiseTo)}
+        </span>
+        <span className="action-chip">
+          Stack: {formatChips(myStack)}
+        </span>
+        <span className="action-chip">
+          Bet: {formatChips(currentBet)}
+        </span>
+        {game?.actorUserId && (
+          <span className={`action-chip ${urgentTurn ? 'action-chip--urgent' : ''}`}>
+            {myTurn ? `Your turn${secondsLeft !== null ? ` (${secondsLeft}s)` : ''}` : 'Waiting on action'}
+          </span>
+        )}
+      </div>
+
+      <div className="action-dock-row action-dock-row--wrap">
+        <div className="action-dock-group action-dock-group--actions">
+          <button className="action-btn action-btn--danger" disabled={!canBet} onClick={() => onAction('fold')}>Fold</button>
+          <button className="action-btn action-btn--call" disabled={!canCall && !canCheck} onClick={() => onAction(canCheck ? 'check' : 'call')}>
+            {callLabel}
+          </button>
+        </div>
+
+        <div className="action-dock-group action-dock-group--amount">
+          <button
+            className="action-btn action-btn--ghost"
+            disabled={!canAdjustBetAmount}
+            onClick={() => {
+              const next = clampAmount(actionAmount - step);
+              onActionAmount(next);
+              setDraftAmount(String(next));
+            }}
+          >
+            -{step}
+          </button>
+          <input
+            className="control-input amount-input"
+            type="number"
+            min={sliderMin}
+            max={maxRaiseTo}
+            step={step}
+            disabled={!canAdjustBetAmount}
+            value={draftAmount}
+            onChange={(event) => {
+              const raw = event.target.value.replace(/[^\d]/g, '');
+              setDraftAmount(raw);
+              if (raw) {
+                applyDraft(raw);
+              }
+            }}
+            onBlur={() => {
+              const parsed = Number.parseInt(draftAmount, 10);
+              const resolved = Number.isFinite(parsed) ? clampAmount(parsed) : sliderMin;
+              onActionAmount(resolved);
+              setDraftAmount(String(resolved));
+            }}
+          />
+          <button
+            className="action-btn action-btn--ghost"
+            disabled={!canAdjustBetAmount}
+            onClick={() => {
+              const next = clampAmount(actionAmount + step);
+              onActionAmount(next);
+              setDraftAmount(String(next));
+            }}
+          >
+            +{step}
+          </button>
+        </div>
+
+        <div className="action-dock-group action-dock-group--slider">
+          <input
+            className="raise-slider"
             type="range"
             min={sliderMin}
             max={sliderMax}
+            step={step}
             value={sliderValue}
             disabled={!canAdjustBetAmount}
-            onChange={(event) => onActionAmount(Number(event.target.value))}
+            onChange={(event) => {
+              const next = clampAmount(Number(event.target.value));
+              onActionAmount(next);
+              setDraftAmount(String(next));
+            }}
           />
-
-          <div className="mt-2 flex gap-2 overflow-x-auto pb-1 text-xs">
-            <button className="control-btn rounded border border-slate-600 px-2 py-1 whitespace-nowrap min-h-[36px] disabled:opacity-40" disabled={!canAdjustBetAmount} onClick={() => onQuickAmount('min')}>Min</button>
-            <button className="control-btn rounded border border-slate-600 px-2 py-1 whitespace-nowrap min-h-[36px] disabled:opacity-40" disabled={!canAdjustBetAmount} onClick={() => onQuickAmount('halfpot')}>1/2 pot</button>
-            <button className="control-btn rounded border border-slate-600 px-2 py-1 whitespace-nowrap min-h-[36px] disabled:opacity-40" disabled={!canAdjustBetAmount} onClick={() => onQuickAmount('twothirds')}>2/3 pot</button>
-            <button className="control-btn rounded border border-slate-600 px-2 py-1 whitespace-nowrap min-h-[36px] disabled:opacity-40" disabled={!canAdjustBetAmount} onClick={() => onQuickAmount('pot')}>Pot</button>
-            <button className="control-btn rounded border border-slate-600 px-2 py-1 whitespace-nowrap min-h-[36px] disabled:opacity-40" disabled={!canAdjustBetAmount} onClick={() => onQuickAmount('allin')}>All-in</button>
-          </div>
-
-          {game?.actorUserId && (
-            <p className={`mt-3 text-xs font-medium ${urgentTurn ? 'text-rose-300' : 'text-slate-300'}`}>
-              {myTurn ? 'Your action now' : 'Waiting on action...'}{urgentTurn ? ' timer running low' : ''}
-            </p>
-          )}
-          {!isSeated && (
-            <p className="mt-2 text-xs text-slate-400">Take a seat to play this hand.</p>
-          )}
-          {compact && seatControls}
         </div>
 
-        <div className={compact ? 'hidden sm:block' : ''}>
-          <p className="text-[11px] uppercase tracking-[0.17em] text-slate-400">Seat / Status</p>
-          {!compact && seatControls}
+        <div className="action-dock-group action-dock-group--quick">
+          {quickKindsCompact.map((entry) => {
+            const value = quickTarget(entry.kind);
+            const active = value === actionAmount;
+            return (
+              <button
+                key={entry.kind}
+                className={`action-btn action-btn--ghost ${active ? 'action-btn--active' : ''}`}
+                disabled={!canAdjustBetAmount}
+                onClick={() => {
+                  onQuickAmount(entry.kind);
+                  setDraftAmount(String(value));
+                }}
+              >
+                {entry.label}
+              </button>
+            );
+          })}
+        </div>
 
-          <div className="mt-4 rounded-lg border border-slate-700 bg-black/24 p-3 text-sm text-slate-300">
-            <p>Street: <span className="font-semibold uppercase text-slate-100">{game?.phase ?? 'waiting'}</span></p>
-            <p className="mt-1">Turn: <span className="font-semibold text-slate-100">{game?.actorUserId ? table.players.find((p) => p.userId === game.actorUserId)?.displayName ?? 'Unknown' : 'None'}</span></p>
-            {secondsLeft !== null && (
-              <p className={`mt-1 font-semibold ${urgentTurn && game?.actorUserId === identityUserId ? 'text-rose-300' : 'text-slate-200'}`}>
-                Time left: {secondsLeft}s
-              </p>
-            )}
-          </div>
+        <div className="action-dock-group action-dock-group--commit">
+          <button className="action-btn action-btn--primary action-btn--commit" disabled={!canRaiseAction} onClick={() => onAction(toCall > 0 ? 'raise' : 'bet')}>
+            {raiseLabel} {formatChips(actionAmount)}
+          </button>
+          <button className="action-btn action-btn--allin" disabled={!myTurn || !isSeated} onClick={onAllIn}>
+            {confirmAllIn ? 'Confirm All-in' : 'All-in'}
+          </button>
         </div>
       </div>
     </div>
   );
 }
+

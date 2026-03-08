@@ -9,7 +9,7 @@ interface CommunityBoardProps {
 
 export function CommunityBoard({ board, compact = false }: CommunityBoardProps) {
   return (
-    <div className={`absolute left-1/2 z-30 flex -translate-x-1/2 ${compact ? 'top-[57%] gap-1 max-[420px]:top-[58%] max-[360px]:top-[60%]' : 'top-[52%] gap-2.5'}`}>
+    <div className={`community-board ${compact ? 'community-board--compact' : ''}`}>
       <AnimatePresence>
         {board.map((card, index) => (
           <motion.div
@@ -19,10 +19,11 @@ export function CommunityBoard({ board, compact = false }: CommunityBoardProps) 
             exit={{ opacity: 0 }}
             transition={{ duration: 0.24, ease: [0.2, 0.8, 0.2, 1], delay: index * 0.07 }}
           >
-            <PokerCard card={card} size="board" />
+            <PokerCard card={card} size={compact ? 'board_compact' : 'board'} />
           </motion.div>
         ))}
       </AnimatePresence>
     </div>
   );
 }
+

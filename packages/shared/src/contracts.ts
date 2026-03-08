@@ -62,6 +62,15 @@ export interface TableSnapshot {
   game: PublicGameState | null;
 }
 
+export interface ChatMessage {
+  id: string;
+  tableId: string;
+  userId: string;
+  displayName: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface ServerToClientEvents {
   table_created: (payload: { tableId: string; tableCode: string }) => void;
   table_joined: (payload: { tableId: string; userId: string }) => void;
@@ -121,6 +130,7 @@ export interface ServerToClientEvents {
   }) => void;
   reconnect_state: (payload: PrivateGameState) => void;
   reconnect_token_issued: (payload: { tableId: string; token: string }) => void;
+  chat_message: (payload: ChatMessage) => void;
 }
 
 export interface ClientToServerEvents {
@@ -135,5 +145,6 @@ export interface ClientToServerEvents {
   rebuy: (payload: unknown) => void;
   issue_reconnect_token: (payload: { tableId: string }) => void;
   request_reconnect_state: (payload: { tableId: string }) => void;
+  send_chat: (payload: { tableId: string; text: string }) => void;
 }
 

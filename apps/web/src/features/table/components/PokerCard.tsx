@@ -5,7 +5,7 @@ import { cardColor, rankLabel, suitSymbol } from './tableUi';
 interface PokerCardProps {
   card?: Card;
   hidden?: boolean;
-  size?: 'seat' | 'seat_compact' | 'board';
+  size?: 'seat' | 'seat_compact' | 'board' | 'board_compact';
   delay?: number;
   reveal?: boolean;
   className?: string;
@@ -19,21 +19,24 @@ export function PokerCard({
   reveal = false,
   className = '',
 }: PokerCardProps) {
-  const dimensions =
+  const dimension =
     size === 'board'
-      ? 'h-[90px] w-[64px] max-[420px]:h-[74px] max-[420px]:w-[53px] max-[360px]:h-[66px] max-[360px]:w-[47px] sm:h-[112px] sm:w-[80px]'
+      ? { width: 68, height: 96 }
+      : size === 'board_compact'
+        ? { width: 50, height: 72 }
       : size === 'seat_compact'
-        ? 'h-[54px] w-[39px] max-[360px]:h-[48px] max-[360px]:w-[34px]'
-        : 'h-[70px] w-[50px] max-[420px]:h-[62px] max-[420px]:w-[44px]';
+        ? { width: 34, height: 48 }
+        : { width: 50, height: 70 };
   if (hidden || !card) {
     return (
       <motion.div
         initial={{ y: -12, opacity: 0, rotate: -8, scale: 0.96 }}
         animate={{ y: 0, opacity: 1, rotate: 0, scale: 1 }}
         transition={{ duration: 0.2, ease: 'easeOut', delay }}
-        className={`${dimensions} rounded-[10px] border border-slate-500/80 bg-[linear-gradient(150deg,#0b1220,#1f2937_52%,#0a1120)] shadow-[0_9px_16px_rgba(2,6,23,0.58)] ${className}`}
+        className={`poker-card poker-card--back ${className}`}
+        style={dimension}
       >
-        <div className="card-back-pattern h-full w-full rounded-[9px]" />
+        <div className="card-back-pattern poker-card__back-inner" />
       </motion.div>
     );
   }
@@ -43,18 +46,21 @@ export function PokerCard({
       initial={{ y: -16, opacity: 0, rotateY: reveal ? 90 : 0, scale: 0.97 }}
       animate={{ y: 0, opacity: 1, rotateY: 0, scale: 1 }}
       transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1], delay }}
-      className={`${dimensions} rounded-[10px] border border-slate-200/80 bg-white px-1.5 py-1 shadow-[0_9px_18px_rgba(2,6,23,0.45)] ${className}`}
+      className={`poker-card poker-card--front ${className}`}
+      style={dimension}
     >
-      <div className="flex h-full flex-col justify-between">
+      <div className="poker-card__inner">
+        <div className="poker-card__shine" />
         <div>
-          <p className={`text-[13px] font-extrabold leading-none ${cardColor(card.suit)}`}>{rankLabel(card.rank)}</p>
-          <p className={`text-[15px] leading-none ${cardColor(card.suit)}`}>{suitSymbol(card.suit)}</p>
+          <p className={`poker-card__rank ${cardColor(card.suit)}`}>{rankLabel(card.rank)}</p>
+          <p className={`poker-card__suit ${cardColor(card.suit)}`}>{suitSymbol(card.suit)}</p>
         </div>
-        <div className="self-end rotate-180 text-right">
-          <p className={`text-[13px] font-extrabold leading-none ${cardColor(card.suit)}`}>{rankLabel(card.rank)}</p>
-          <p className={`text-[15px] leading-none ${cardColor(card.suit)}`}>{suitSymbol(card.suit)}</p>
+        <div className="poker-card__bottom">
+          <p className={`poker-card__rank ${cardColor(card.suit)}`}>{rankLabel(card.rank)}</p>
+          <p className={`poker-card__suit ${cardColor(card.suit)}`}>{suitSymbol(card.suit)}</p>
         </div>
       </div>
     </motion.div>
   );
 }
+

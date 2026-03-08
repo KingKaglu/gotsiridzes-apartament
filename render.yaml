@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: gotsiridzes-apartament-server
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    dockerfilePath: ./apps/server/Dockerfile
+    dockerContext: .
+    dockerCommand: /bin/sh -c "npx prisma migrate deploy --schema apps/server/prisma/schema.prisma && node apps/server/dist/index.js"
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: CORS_ORIGIN
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gotsiridzes-apartament-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: gotsiridzes-apartament-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: gotsiridzes-apartament-redis
+    plan: starter
+    region: frankfurt
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+databases:
+  - name: gotsiridzes-apartament-db
+    plan: basic-256mb
+    region: frankfurt
+    databaseName: poker
+    user: poker

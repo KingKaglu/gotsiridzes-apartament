@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import {
+  chatMessageSchema,
   type ClientToServerEvents,
   HandCategory,
   RANK_TO_VALUE,
@@ -160,10 +161,14 @@ export function buildHandResultSummary(table: TableEngine): HandResultSummary | 
     };
   }
 
-  const withHands = winnerDetails.map((winner) => {
+  const withHands: HandResultSummary['winners'] = winnerDetails.map((winner) => {
     const player = table.state.players.get(winner.userId);
     if (!player || player.holeCards.length < 2) {
-      return winner;
+      return {
+        ...winner,
+        handCategory: undefined,
+        handLabel: undefined,
+      };
     }
     const evaluated = evaluateBestHand([...player.holeCards, ...hand.board]);
     return {
@@ -235,6 +240,7 @@ export function createSocketGateway(
   const lastHandByTable = new Map<string, string | null>();
   const processedCompleteHandByTable = new Map<string, string | null>();
   const handStartSequenceByTable = new Map<string, { handId: string; timers: Array<ReturnType<typeof setTimeout>> }>();
+  const lastChatAtBySocket = new Map<string, number>();
   const actionError = (error: unknown, fallback = 'Action failed'): string => {
     if (!isProduction && error instanceof Error) {
       return error.message;
@@ -598,12 +604,10 @@ export function createSocketGateway(
               parsed.data.reconnectToken,
               table.state.tableId,
             );
-            if (!restored) {
-              emitRejected(socket, 'Invalid or expired reconnect token');
-              return;
+            if (restored) {
+              remapSocketIdentity(restored.userId, parsed.data.displayName);
+              effectiveUserId = restored.userId;
             }
-            remapSocketIdentity(restored.userId, parsed.data.displayName);
-            effectiveUserId = restored.userId;
           }
 
           const existingPlayer = table.state.players.get(effectiveUserId);
@@ -881,7 +885,44 @@ export function createSocketGateway(
       }
     });
 
+    socket.on('send_chat', (payload) => {
+      const parsed = chatMessageSchema.safeParse(payload);
+      if (!parsed.success) {
+        emitRejected(socket, 'Invalid chat payload');
+        return;
+      }
+
+      const table = tableRegistry.getById(parsed.data.tableId);
+      if (!table) {
+        emitRejected(socket, 'Table not found');
+        return;
+      }
+      const actorUserId = currentUserId();
+      if (!table.state.players.has(actorUserId)) {
+        emitRejected(socket, 'Not a table member');
+        return;
+      }
+
+      const now = Date.now();
+      const last = lastChatAtBySocket.get(socket.id) ?? 0;
+      if (now - last < 350) {
+        emitRejected(socket, 'Chat rate limit exceeded');
+        return;
+      }
+      lastChatAtBySocket.set(socket.id, now);
+
+      io.to(socketTableRoom(parsed.data.tableId)).emit('chat_message', {
+        id: randomUUID(),
+        tableId: parsed.data.tableId,
+        userId: actorUserId,
+        displayName: socket.data.displayName,
+        text: parsed.data.text,
+        createdAt: new Date(now).toISOString(),
+      });
+    });
+
     socket.on('disconnect', () => {
+      lastChatAtBySocket.delete(socket.id);
       const session = sessionRegistry.detach(socket.id);
       if (!session) {
         return;

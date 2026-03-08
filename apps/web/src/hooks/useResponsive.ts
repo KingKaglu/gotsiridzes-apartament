@@ -55,3 +55,4 @@ export function useResponsive() {
     isDesktop: state.category === 'laptop' || state.category === 'desktop_wide',
   };
 }
+

@@ -1,5 +1,5 @@
-﻿import { create } from 'zustand';
-import type { Card, PrivateGameState, TableSnapshot } from '@poker/shared';
+import { create } from 'zustand';
+import type { Card, ChatMessage, PrivateGameState, TableSnapshot } from '@poker/shared';
 import type { Socket } from 'socket.io-client';
 import type { ClientToServerEvents, ServerToClientEvents } from '@poker/shared';
 import { connectSocket, loadIdentity, persistIdentity } from '../services/socket/client';
@@ -30,6 +30,7 @@ interface PokerStore {
   privateGame: PrivateGameState | null;
   dealing: DealingState;
   actionState: ActionState;
+  chat: ChatMessage[];
   error: string | null;
   connect: (displayName: string, forceNewIdentity?: boolean) => void;
   createTable: (payload: Record<string, unknown>) => void;
@@ -45,6 +46,7 @@ interface PokerStore {
   clearError: () => void;
   setActionAmount: (amount: number) => void;
   act: (action: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'all_in') => void;
+  sendChat: (text: string) => void;
 }
 
 const initialIdentity = loadIdentity();
@@ -250,6 +252,12 @@ function wireSocket(set: (fn: (state: PokerStore) => Partial<PokerStore>) => voi
       },
     }));
   });
+
+  socket.on('chat_message', (message) => {
+    set((state) => ({
+      chat: [...state.chat.slice(-79), message],
+    }));
+  });
 }
 
 export const usePokerStore = create<PokerStore>((set, get) => ({
@@ -270,6 +278,7 @@ export const usePokerStore = create<PokerStore>((set, get) => ({
     showdownSummary: null,
   },
   actionState: { amount: 0 },
+  chat: [],
   error: null,
   connect: (displayName, forceNewIdentity = false) => {
     const trimmedName = displayName.trim();
@@ -302,6 +311,7 @@ export const usePokerStore = create<PokerStore>((set, get) => ({
           currentTableId: null,
           table: null,
           privateGame: null,
+          chat: [],
           dealing: {
             handId: null,
             status: 'idle',
@@ -356,6 +366,7 @@ export const usePokerStore = create<PokerStore>((set, get) => ({
       currentTableId: null,
       table: null,
       privateGame: null,
+      chat: [],
       dealing: {
         handId: null,
         status: 'idle',
@@ -430,4 +441,16 @@ export const usePokerStore = create<PokerStore>((set, get) => ({
       amount: ['bet', 'raise'].includes(action) ? actionState.amount : undefined,
     });
   },
+  sendChat: (text) => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      return;
+    }
+    const tableId = get().currentTableId;
+    if (!tableId) {
+      return;
+    }
+    get().socket?.emit('send_chat', { tableId, text: trimmed });
+  },
 }));
+

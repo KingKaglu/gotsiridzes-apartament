@@ -9,3 +9,4 @@ describe('table ui math helper', () => {
     expect(minRaiseTo(40, 20)).toBe(60);
   });
 });
+

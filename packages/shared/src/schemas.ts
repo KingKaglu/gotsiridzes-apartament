@@ -52,8 +52,14 @@ export const rebuySchema = z.object({
   amount: z.number().int().positive().max(1000000),
 });
 
+export const chatMessageSchema = z.object({
+  tableId: z.string().uuid(),
+  text: z.string().trim().min(1).max(240),
+});
+
 export type CreateTableInput = z.infer<typeof createTableSchema>;
 export type JoinTableInput = z.infer<typeof joinTableSchema>;
 export type LeaveTableInput = z.infer<typeof leaveTableSchema>;
 export type PlayerActionInput = z.infer<typeof playerActionSchema>;
 export type RebuyInput = z.infer<typeof rebuySchema>;
+export type ChatMessageInput = z.infer<typeof chatMessageSchema>;

@@ -133,16 +133,46 @@ npm --workspace @poker/server run simulate -- 500
 ```
 
 ## Deployment Notes
-- Deploy backend (`apps/server`) with Node 20+ and PostgreSQL/Redis.
-- Deploy frontend (`apps/web/dist`) behind any static host/CDN.
-- Set `VITE_SERVER_URL` to your backend URL.
-- Ensure backend CORS allows the frontend origin.
+- Proper production split:
+  - Frontend: Vercel
+  - Backend: Render web service
+  - Database: Render PostgreSQL
+  - Redis: Render Key Value
+- Do not deploy the Socket.IO backend on Vercel. The frontend can live on Vercel, but the real-time server must run on a platform that supports WebSocket servers.
+- Backend health endpoint: `GET /health`
+- Persisted hand history endpoint: `GET /api/tables/:tableId/history`
 - Redis adapter auto-enables when `REDIS_URL` is reachable.
-- Persisted hand history endpoint: `GET /api/tables/:tableId/history`.
 - For container deployments, use:
   - [apps/server/Dockerfile](/D:/newProject/apps/server/Dockerfile)
   - [apps/web/Dockerfile](/D:/newProject/apps/web/Dockerfile)
   - [docker-compose.yml](/D:/newProject/docker-compose.yml)
+  - [render.yaml](/D:/newProject/render.yaml)
+
+### Recommended Production Deploy
+1. Deploy backend stack on Render using [render.yaml](/D:/newProject/render.yaml).
+2. After Render provisions the backend, copy the public backend URL, for example `https://gotsiridzes-apartament-server.onrender.com`.
+3. In Vercel, set `VITE_SERVER_URL` for the frontend project to that backend URL.
+4. Set backend `CORS_ORIGIN` in Render to the final Vercel frontend origin.
+5. Redeploy both services after env vars are in place.
+
+### Vercel Frontend
+1. Import the repo or use the already linked project.
+2. Build settings:
+   - Framework: Vite
+   - Build command: `npm run build:web`
+   - Output directory: `apps/web/dist`
+3. Environment variable:
+   - `VITE_SERVER_URL=https://your-render-backend.onrender.com`
+
+### Render Backend
+1. Create a new Blueprint on Render and point it at this repo.
+2. Render will provision:
+   - `gotsiridzes-apartament-server`
+   - `gotsiridzes-apartament-db`
+   - `gotsiridzes-apartament-redis`
+3. In the Render dashboard, set:
+   - `CORS_ORIGIN=https://your-vercel-frontend.vercel.app`
+4. The server start command already runs Prisma migrations before boot.
 
 ## Production Security Hardening
 - Backend identity is server-assigned; socket clients cannot set `userId`.
