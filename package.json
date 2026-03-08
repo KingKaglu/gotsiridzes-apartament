@@ -1,0 +1,42 @@
+{
+  "name": "poker-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm-run-all --parallel dev:shared dev:server dev:web",
+    "dev:web": "npm --workspace @poker/web run dev",
+    "dev:server": "npm --workspace @poker/server run dev",
+    "dev:shared": "npm --workspace @poker/shared run build -- --watch",
+    "start": "npm-run-all --parallel start:server start:web",
+    "start:server": "npm --workspace @poker/server run start",
+    "start:web": "npm --workspace @poker/web run preview -- --host 0.0.0.0 --port 4173",
+    "build": "npm run build:shared && npm run build:server && npm run build:web",
+    "build:shared": "npm --workspace @poker/shared run build",
+    "build:server": "npm --workspace @poker/server run build",
+    "build:web": "npm --workspace @poker/web run build",
+    "test": "npm run test:shared && npm run test:server && npm run test:web",
+    "test:shared": "npm --workspace @poker/shared run test",
+    "test:server": "npm --workspace @poker/server run test",
+    "test:web": "npm --workspace @poker/web run test",
+    "lint": "npm-run-all lint:*",
+    "lint:shared": "npm --workspace @poker/shared run lint",
+    "lint:server": "npm --workspace @poker/server run lint",
+    "lint:web": "npm --workspace @poker/web run lint",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down -v"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.25.0",
+    "@typescript-eslint/parser": "^8.25.0",
+    "eslint": "^9.20.1",
+    "eslint-config-prettier": "^10.0.1",
+    "npm-run-all": "^4.1.5",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2"
+  }
+}

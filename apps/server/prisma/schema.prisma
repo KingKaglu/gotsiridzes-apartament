@@ -1,0 +1,125 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(uuid())
+  displayName  String
+  createdAt    DateTime       @default(now())
+  sessions     Session[]
+  tablePlayers TablePlayer[]
+  hands        HandPlayer[]
+}
+
+model Session {
+  id         String   @id @default(uuid())
+  userId     String
+  tokenHash  String   @unique
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Table {
+  id              String        @id @default(uuid())
+  code            String        @unique
+  name            String
+  hostUserId      String
+  maxPlayers      Int
+  startingStack   Int
+  smallBlind      Int
+  bigBlind        Int
+  actionTimeoutSec Int
+  blindIncreaseEveryHands Int?
+  blindIncreasePercent Int?
+  allowSpectators Boolean
+  allowRebuys     Boolean
+  createdAt       DateTime      @default(now())
+  games           Game[]
+  players         TablePlayer[]
+}
+
+model TablePlayer {
+  id          String   @id @default(uuid())
+  tableId      String
+  userId       String
+  seatIndex    Int?
+  stack        Int
+  isReady      Boolean  @default(false)
+  isSittingOut Boolean  @default(false)
+  joinedAt     DateTime @default(now())
+  table        Table    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, userId])
+}
+
+model Game {
+  id          String    @id @default(uuid())
+  tableId     String
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+  status      String
+  hands       Hand[]
+  table       Table     @relation(fields: [tableId], references: [id], onDelete: Cascade)
+}
+
+model Hand {
+  id            String      @id @default(uuid())
+  gameId         String
+  handNumber     Int
+  boardCards     Json
+  potTotal       Int
+  sidePots       Json
+  actionLog      Json
+  createdAt      DateTime   @default(now())
+  completedAt    DateTime?
+  game           Game       @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  players        HandPlayer[]
+  actions        ActionLog[]
+
+  @@unique([gameId, handNumber])
+}
+
+model HandPlayer {
+  id              String   @id @default(uuid())
+  handId           String
+  userId           String
+  seatIndex        Int
+  startingStack    Int
+  endingStack      Int
+  holeCards        Json
+  didFold          Boolean
+  wasAllIn         Boolean
+  winnings         Int
+  hand             Hand     @relation(fields: [handId], references: [id], onDelete: Cascade)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([handId, userId])
+}
+
+model ActionLog {
+  id          String   @id @default(uuid())
+  handId       String
+  userId       String
+  orderIndex   Int
+  street       String
+  actionType   String
+  amount       Int?
+  createdAt    DateTime @default(now())
+  hand         Hand     @relation(fields: [handId], references: [id], onDelete: Cascade)
+}
+
+model ReconnectToken {
+  id         String   @id @default(uuid())
+  tableId     String
+  userId      String
+  tokenHash   String   @unique
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+}
